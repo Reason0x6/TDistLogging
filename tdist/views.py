@@ -4,34 +4,32 @@ from django.http import HttpResponse
 from django.utils import timezone
 from distillery.forms import FermentationRecordForm, WashRecordForm, DistillationRecordForm, TotalsRecordForm, ProductRecordForm
 from distillery.models import Batch, FermentationRecord, WashRecord, DistillationRecord, TotalsRecord, ProductRecord
+from django.core.paginator import Paginator
 from django.db.models import Q
 from datetime import date
 import csv
 
+from .search import search_batches
+
+BATCHES_PER_PAGE = 10
+
 def index(request):
     """Home page view showing batches with search functionality."""
-    query = request.GET.get('q', '')
-    
-    # Start with all batches
-    batches = Batch.objects.all()
-    
-    # Apply search filter if query exists
+    query = request.GET.get('q', '').strip()
+
     if query:
-        batches = batches.filter(
-            Q(recipe__icontains=query) |
-            Q(batch_number__icontains=query)
-        )
-    
-    # Order by batch_number descending
-    batches = batches.order_by('-batch_number')
-    
-    # If no search, limit to last 5 batches
-    if not query:
-        batches = batches[:5]
-    
+        # Fuzzy match on every field of the batch and its linked records, best match first.
+        batches = search_batches(query)
+    else:
+        batches = Batch.objects.order_by('-batch_number')
+
+    # 10 per page; page 1 with no search is the 10 most recent batches.
+    page_obj = Paginator(batches, BATCHES_PER_PAGE).get_page(request.GET.get('page'))
+
     return render(request, 'index.html', {
-        'batches': batches,
-        'query': query
+        'batches': page_obj.object_list,
+        'page_obj': page_obj,
+        'query': query,
     })
 
 def full_log(request):
